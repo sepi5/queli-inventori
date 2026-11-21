@@ -591,8 +591,9 @@ def import_inventory():
    'model':{'model','name','product','productname','مدل','نام','نامکالا','ناممحصول','نامکفش','مدلکفش','ناممدل','ناممدلکالا'},
    'color':{'color','colour','رنگ','رنگبندی'},
    'size':{'size','سایز','اندازه'},
-   'subcategory':{'subcategory','subname','variant','نامزیرمجموعه','نامزيرمجموعه','زیرمجموعه','زيرمجموعه'},
-   'qty':{'qty','quantity','stock','pairs','count','تعداد','تعدادجفت','موجودی','موجودیجفت','جفت'}
+   'subcategory':{'subcategory','subname','variant','نامزیرمجموعه','نامزيرمجموعه','زیرمجموعه','زيرمجموعه','نامویژگی','نامویژگیها','ویژگی','ویژگیها','ناممشخصه','مشخصات'},
+   'qty':{'qty','quantity','stock','pairs','count','تعداد','تعدادجفت','موجودی','موجودیجفت','جفت'},
+   'price':{'price','unitprice','productprice','saleprice','قیمت','قیمتواحد','قیمتفروش','مبلغ','فی'}
   }
   mapped={}
   for i,h in enumerate(headers):
@@ -601,12 +602,23 @@ def import_inventory():
     if hn in {norm(x) for x in opts} and field not in mapped: mapped[field]=i
   if not all(k in mapped for k in ('model','qty')) or not (('color' in mapped and 'size' in mapped) or 'subcategory' in mapped):
    return jsonify(error='ستون‌های نام کالا، تعداد و نام زیرمجموعه (مثل رنگ / سایز) یا ستون‌های جداگانه رنگ و سایز لازم است.'),400
+  import_prices=request.form.get('import_prices')=='1'
+  if import_prices and 'price' not in mapped:
+   return jsonify(error='گزینه وارد کردن قیمت فعال است، اما ستون قیمت در فایل پیدا نشد.'),400
   def val(row,key):
    i=mapped.get(key)
    return row[i] if i is not None and i<len(row) else None
   def clean_num(v):
    s=str(v if v is not None else '').strip().translate(str.maketrans('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩','01234567890123456789')).replace(',','')
    try: return max(0,int(float(s)))
+   except: return None
+  def clean_price(v):
+   if v is None or str(v).strip()=='': return None
+   s=str(v).strip().translate(str.maketrans('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩','01234567890123456789'))
+   s=re.sub(r'[^0-9.\\-]','',s.replace(',','').replace('٬',''))
+   try:
+    value=float(s)
+    return int(value) if value.is_integer() else value
    except: return None
   imported=[]
   for idx,row in enumerate(rows, start=2):
@@ -627,7 +639,12 @@ def import_inventory():
    raw_barcode=str(val(row,'barcode') or '').strip()
    composite='|'.join((model,color,size))
    barcode=raw_barcode or ('EXCEL-'+hashlib.sha1(composite.encode('utf-8')).hexdigest()[:14])
-   imported.append({'barcode':barcode,'model':model,'color':color,'size':size,'qty':qty,'created':0,'sourceExcel':True})
+   item={'barcode':barcode,'model':model,'color':color,'size':size,'qty':qty,'created':0,'sourceExcel':True}
+   if import_prices:
+    price=clean_price(val(row,'price'))
+    if price is None: continue
+    item['price']=price
+   imported.append(item)
   wb.close()
   if not imported: return jsonify(error='ردیف قابل استفاده‌ای پیدا نشد؛ عنوان ستون‌ها و اطلاعات فایل را بررسی کن.'),400
   if request.form.get('preview_only') == '1':
@@ -644,7 +661,7 @@ def import_inventory():
    preview=[]
    for item in grouped.values():
     existing=next((p for p in current if isinstance(p,dict) and str(p.get('model','')).strip()==item['model'] and str(p.get('color','')).strip()==item['color'] and str(p.get('size','')).strip()==item['size']),None)
-    preview.append({**item,'current_qty':int(existing.get('qty') or 0) if existing else 0,'exists':bool(existing)})
+    preview.append({**item,'current_qty':int(existing.get('qty') or 0) if existing else 0,'exists':bool(existing),'price':item.get('price') if import_prices else None})
    preview.sort(key=lambda x:(x['model'],x['color'],x['size']))
    return jsonify(ok=True,preview=True,count=len(imported),unique_count=len(preview),added_pairs=sum(x['qty'] for x in preview),rows=preview)
   with db() as c:
@@ -658,6 +675,7 @@ def import_inventory():
     same=next((p for p in products if isinstance(p,dict) and str(p.get('model','')).strip()==incoming['model'] and str(p.get('color','')).strip()==incoming['color'] and str(p.get('size','')).strip()==incoming['size']),None)
     if same is not None:
      same['qty']=max(0,int(same.get('qty') or 0))+incoming['qty']
+     if import_prices and 'price' in incoming: same['price']=incoming['price']
      same.setdefault('sourceExcel',True)
      merged_rows+=1
     else:
@@ -684,6 +702,7 @@ def confirm_import_inventory():
   rows=payload.get('rows')
   if not isinstance(rows,list) or not rows:
    return jsonify(error='پیش‌نمایش معتبر نیست؛ فایل را دوباره بارگذاری کن.'),400
+  import_prices=bool(payload.get('import_prices'))
   cleaned=[]
   for item in rows:
    if not isinstance(item,dict): continue
@@ -693,7 +712,13 @@ def confirm_import_inventory():
    try: qty=int(item.get('qty') or 0)
    except Exception: qty=0
    if model and (color or size) and qty>0:
-    cleaned.append({'barcode':str(item.get('barcode') or ''),'model':model,'color':color,'size':size,'qty':qty,'created':0,'sourceExcel':True})
+    clean_item={'barcode':str(item.get('barcode') or ''),'model':model,'color':color,'size':size,'qty':qty,'created':0,'sourceExcel':True}
+    if import_prices:
+     try: price=float(item.get('price'))
+     except (TypeError,ValueError): price=None
+     if price is None or price<0: continue
+     clean_item['price']=int(price) if price.is_integer() else price
+    cleaned.append(clean_item)
   if not cleaned:
    return jsonify(error='ردیف قابل اضافه‌کردن در پیش‌نمایش وجود ندارد.'),400
   with db() as c:
@@ -701,22 +726,38 @@ def confirm_import_inventory():
    try: products=json.loads(state['value']) if state and state['value'] else []
    except Exception: products=[]
    if not isinstance(products,list): products=[]
+   replace_all = str(payload.get('mode') or 'add').lower() == 'replace'
    new_rows=0; merged_rows=0; added_pairs=0
-   for incoming in cleaned:
-    same=next((p for p in products if isinstance(p,dict) and str(p.get('model','')).strip()==incoming['model'] and str(p.get('color','')).strip()==incoming['color'] and str(p.get('size','')).strip()==incoming['size']),None)
-    if same is not None:
-     same['qty']=max(0,int(same.get('qty') or 0))+incoming['qty']
-     same.setdefault('sourceExcel',True)
-     merged_rows+=1
-    else:
+   if replace_all:
+    # Replace only inventory; outgoing history and user data are untouched.
+    products=[]
+    used=set()
+    for incoming in cleaned:
      barcode=incoming['barcode'] or ('EXCEL-'+hashlib.sha1((incoming['model']+'|'+incoming['color']+'|'+incoming['size']).encode('utf-8')).hexdigest()[:14])
-     used={str(p.get('barcode','')) for p in products if isinstance(p,dict)}
      if barcode in used:
-      barcode='EXCEL-'+hashlib.sha1((incoming['model']+'|'+incoming['color']+'|'+incoming['size']+'|'+str(len(products))).encode('utf-8')).hexdigest()[:14]
+      barcode='EXCEL-'+hashlib.sha1((incoming['model']+'|'+incoming['color']+'|'+incoming['size']+'|'+str(len(used))).encode('utf-8')).hexdigest()[:14]
      incoming['barcode']=barcode
+     used.add(barcode)
      products.append(incoming)
      new_rows+=1
-    added_pairs+=incoming['qty']
+     added_pairs+=incoming['qty']
+   else:
+    for incoming in cleaned:
+     same=next((p for p in products if isinstance(p,dict) and str(p.get('model','')).strip()==incoming['model'] and str(p.get('color','')).strip()==incoming['color'] and str(p.get('size','')).strip()==incoming['size']),None)
+     if same is not None:
+      same['qty']=max(0,int(same.get('qty') or 0))+incoming['qty']
+      if import_prices and 'price' in incoming: same['price']=incoming['price']
+      same.setdefault('sourceExcel',True)
+      merged_rows+=1
+     else:
+      barcode=incoming['barcode'] or ('EXCEL-'+hashlib.sha1((incoming['model']+'|'+incoming['color']+'|'+incoming['size']).encode('utf-8')).hexdigest()[:14])
+      used={str(p.get('barcode','')) for p in products if isinstance(p,dict)}
+      if barcode in used:
+       barcode='EXCEL-'+hashlib.sha1((incoming['model']+'|'+incoming['color']+'|'+incoming['size']+'|'+str(len(products))).encode('utf-8')).hexdigest()[:14]
+      incoming['barcode']=barcode
+      products.append(incoming)
+      new_rows+=1
+     added_pairs+=incoming['qty']
    c.execute("INSERT INTO app_state(key,value,updated_at) VALUES('products',?,CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP",(json.dumps(products,ensure_ascii=False,separators=(',',':')),))
   return jsonify(ok=True,count=len(cleaned),new_count=new_rows,merged_count=merged_rows,added_pairs=added_pairs,products=products)
  except Exception:
