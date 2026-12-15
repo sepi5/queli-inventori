@@ -50,9 +50,22 @@ esac
 
 OLD_STORE="$(read_existing_env STORE_NAME)"
 OLD_COLOR="$(read_existing_env THEME_COLOR)"
+
 read -r -p "Store name [${OLD_STORE:-کوئلی شاپ}]: " STORE_NAME
 STORE_NAME="${STORE_NAME:-${OLD_STORE:-کوئلی شاپ}}"
-[[ "$STORE_NAME" != *'"'* && "$STORE_NAME" != *'\'* && "$STORE_NAME" != *
+if [[ -z "$STORE_NAME" ]]; then
+  fail "Store name cannot be empty."
+fi
+case "$STORE_NAME" in
+  *\"*|*\\*) fail "Store name cannot contain a double quote or backslash." ;;
+esac
+
+read -r -p "Theme color HEX [${OLD_COLOR:-#6d28d9}]: " THEME_COLOR
+THEME_COLOR="${THEME_COLOR:-${OLD_COLOR:-#6d28d9}}"
+if [[ ! "$THEME_COLOR" =~ ^#[0-9A-Fa-f]{6}$ ]]; then
+  fail "Invalid HEX color. Example: #6d28d9"
+fi
+
 export DEBIAN_FRONTEND=noninteractive
 
 log "Installing required Ubuntu packages"
