@@ -101,7 +101,7 @@ def headers(r):
    page=re.sub(r'(--primary\s*:\s*)#[0-9a-fA-F]{6}',lambda m:m.group(1)+THEME_COLOR,page)
    page=re.sub(r'(--purple\s*:\s*)#[0-9a-fA-F]{6}',lambda m:m.group(1)+THEME_COLOR,page)
    page=page.replace('#6d28d9',THEME_COLOR).replace('#2563eb',THEME_COLOR).replace('#5b21b6',THEME_COLOR)
-   page=re.sub(r'(<meta\s+name=["\\']theme-color["\\']\s+content=["\\'])[^"\\']*(["\\'])',lambda m:m.group(1)+THEME_COLOR+m.group(2),page,flags=re.I)
+   page=re.sub(r"""(<meta\s+name=["']theme-color["']\s+content=["'])[^"']*(["'])""",lambda m:m.group(1)+THEME_COLOR+m.group(2),page,flags=re.I)
    page=page.replace('</head>','<style>:root{--primary:'+THEME_COLOR+';--purple:'+THEME_COLOR+';--store-accent:'+THEME_COLOR+'}</style></head>',1)
    r.set_data(page)
   except Exception:
