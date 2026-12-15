@@ -52,7 +52,7 @@ OLD_STORE="$(read_existing_env STORE_NAME)"
 OLD_COLOR="$(read_existing_env THEME_COLOR)"
 read -r -p "Store name [${OLD_STORE:-کوئلی شاپ}]: " STORE_NAME
 STORE_NAME="${STORE_NAME:-${OLD_STORE:-کوئلی شاپ}}"
-[[ "$STORE_NAME" != *'"'* && "$STORE_NAME" != *'\\'* && "$STORE_NAME" != *
+[[ "$STORE_NAME" != *'"'* && "$STORE_NAME" != *'\'* && "$STORE_NAME" != *
 export DEBIAN_FRONTEND=noninteractive
 
 log "Installing required Ubuntu packages"
@@ -135,8 +135,8 @@ else
 fi
 # Persist branding choices without touching existing secrets or database settings.
 sed -i '/^STORE_NAME=/d; /^THEME_COLOR=/d' "$ENV_FILE"
-printf 'STORE_NAME="%s"\\n' "$STORE_NAME" >> "$ENV_FILE"
-printf 'THEME_COLOR="%s"\\n' "$THEME_COLOR" >> "$ENV_FILE"
+printf 'STORE_NAME="%s"\n' "$STORE_NAME" >> "$ENV_FILE"
+printf 'THEME_COLOR="%s"\n' "$THEME_COLOR" >> "$ENV_FILE"
 chown root:www-data "$ENV_FILE"
 chmod 0640 "$ENV_FILE"
 
