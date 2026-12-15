@@ -7,8 +7,13 @@ from threading import Thread
 from concurrent.futures import ThreadPoolExecutor
 from flask import Flask, request, redirect, url_for, session, render_template, flash, abort, Response, jsonify, send_file
 from werkzeug.security import generate_password_hash, check_password_hash
+from markupsafe import escape
 D=Path(__file__).resolve().parent
 DB=os.environ.get('SHOESHOP_DB',str(D/'users.db'))
+STORE_NAME=os.environ.get('STORE_NAME','کوئلی شاپ').strip() or 'کوئلی شاپ'
+THEME_COLOR=os.environ.get('THEME_COLOR','#6d28d9').strip()
+if not re.fullmatch(r'#[0-9A-Fa-f]{6}',THEME_COLOR):
+ THEME_COLOR='#6d28d9'
 app=Flask(__name__); app.secret_key=os.environ.get('SECRET_KEY') or secrets.token_hex(32)
 app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Lax',SESSION_COOKIE_SECURE=os.environ.get('COOKIE_SECURE','0')=='1',PERMANENT_SESSION_LIFETIME=43200)
 def db():
@@ -87,7 +92,21 @@ def admin_req(f):
  return w
 @app.after_request
 def headers(r):
- r.headers['X-Content-Type-Options']='nosniff'; r.headers['X-Frame-Options']='SAMEORIGIN'; r.headers['Referrer-Policy']='strict-origin-when-cross-origin'; return r
+ r.headers['X-Content-Type-Options']='nosniff'; r.headers['X-Frame-Options']='SAMEORIGIN'; r.headers['Referrer-Policy']='strict-origin-when-cross-origin'
+ if r.mimetype=='text/html':
+  try:
+   page=r.get_data(as_text=True)
+   safe_name=str(escape(STORE_NAME))
+   page=page.replace('کوئلی شاپ',safe_name)
+   page=re.sub(r'(--primary\\s*:\\s*)#[0-9a-fA-F]{6}',lambda m:m.group(1)+THEME_COLOR,page)
+   page=re.sub(r'(--purple\\s*:\\s*)#[0-9a-fA-F]{6}',lambda m:m.group(1)+THEME_COLOR,page)
+   page=page.replace('#6d28d9',THEME_COLOR).replace('#2563eb',THEME_COLOR).replace('#5b21b6',THEME_COLOR)
+   page=re.sub(r'(<meta\\s+name=["\\']theme-color["\\']\\s+content=["\\'])[^"\\']*(["\\'])',lambda m:m.group(1)+THEME_COLOR+m.group(2),page,flags=re.I)
+   page=page.replace('</head>','<style>:root{--primary:'+THEME_COLOR+';--purple:'+THEME_COLOR+';--store-accent:'+THEME_COLOR+'}</style></head>',1)
+   r.set_data(page)
+  except Exception:
+   pass
+ return r
 def _vapid_public_key():
  try:
   return (D/'vapid_public.txt').read_text(encoding='utf-8').strip()
