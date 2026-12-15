@@ -17,7 +17,7 @@ fail() { echo "ERROR: $*" >&2; exit 1; }
 read_existing_env() {
   local key="$1" value=""
   if [[ -f "$ENV_FILE" ]]; then
-    value="$(grep -m1 "^\${key}=" "$ENV_FILE" | cut -d= -f2- || true)"
+    value="$(grep -m1 "^${key}=" "$ENV_FILE" | cut -d= -f2- || true)"
     value="${value#\"}"; value="${value%\"}"
   fi
   printf '%s' "$value"
